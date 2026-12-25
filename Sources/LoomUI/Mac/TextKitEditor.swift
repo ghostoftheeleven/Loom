@@ -145,7 +145,7 @@ public final class LoomTextKitEditor: LoomTextEditor, LoomDocumentTextInput {
         view?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
     }
 
-    override func isVisible(_ point: CGPoint) -> Bool { view?.visibleRect.contains(point) == true }
+    override var visibleRect: CGRect { view?.visibleRect ?? .zero }
 
     override func takeFocus() {
         guard let view, view.window?.firstResponder !== view else { return }

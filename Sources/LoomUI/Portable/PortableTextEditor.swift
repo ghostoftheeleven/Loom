@@ -141,7 +141,7 @@ public final class LoomTypesetEditor: LoomTextEditor, LoomDocumentTextInput {
         let action = dropAction(at: point, offer: LoomTextDropOffer(copy: drag.copy, move: drag.move, generic: false), fromSelf: true)
         guard event.eventKind != .primaryDragged else { return true }
         dragsText = false
-        if event.eventKind == .primaryUp { _ = drop(isVisible(point) ? action : .none, at: point) { nil } }
+        if event.eventKind == .primaryUp { _ = drop(visibleRect.contains(point) ? action : .none, at: point) { nil } }
         endDrag()
         finishTextDrag(movedAway: false)
         return event.eventKind == .primaryUp || press(event, at: point)
@@ -149,7 +149,7 @@ public final class LoomTypesetEditor: LoomTextEditor, LoomDocumentTextInput {
 
     override var viewport: CGSize? { view?.bounds.size }
     override func location(of event: LoomInputEvent) -> CGPoint { view?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow }
-    override func isVisible(_ point: CGPoint) -> Bool { view?.visibleRect.contains(point) == true }
+    override var visibleRect: CGRect { view?.visibleRect ?? .zero }
     override func takeFocus() { _ = view.map { $0.window?.makeFirstResponder($0) } }
     override func scrollEnclosingView(toward event: LoomInputEvent) { view?.scrollToVisible(CGRect(origin: location(of: event), size: .zero)) }
     override func revealInEnclosingView(_ rect: CGRect) { view?.scrollToVisible(rect) }
