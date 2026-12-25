@@ -1,0 +1,39 @@
+name: Measure keyed rows
+on:
+  push:
+    branches: ['check/matched-row-fields']
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-26-intel
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Check both sources
+        run: |
+          swift --version
+          sw_vers
+          uname -m
+          git worktree add --detach "$RUNNER_TEMP/base" HEAD~2
+          git worktree add --detach "$RUNNER_TEMP/next" HEAD~1
+          git diff --stat HEAD~2 HEAD~1
+          bash scripts/unsafe-diff.sh HEAD~2 HEAD~1
+      - name: Compare Release builds on the same runner
+        run: |
+          cd "$RUNNER_TEMP/next"
+          python3 -B tools/arena/arena duel --base "$RUNNER_TEMP/base" --backend ca --runs 3 --keep "$RUNNER_TEMP/results" --json "$RUNNER_TEMP/results/report.json" chatlist-reorder
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: macos-ca
+          path: ${{ runner.temp }}/results
+          retention-days: 14
+      - name: Test matched rows and field dependencies
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/next"
+          swift test -Xswiftc -Xfrontend -Xswiftc -disable-round-trip-debug-types --filter 'FirstListChangeTests|PatchedReadsTests|OuterValueRowTests|ListDiffFuzzTests|ListOpsCoreTests|LocalPatchMemoTests|ChangedRowKeysTests|ProjectionShiftTests'

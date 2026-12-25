@@ -2,6 +2,7 @@ name: Cross-platform Loom
 
 on:
   push:
+    branches-ignore: ['check/matched-row-fields']
   pull_request:
   workflow_dispatch:
 
