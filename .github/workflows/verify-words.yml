@@ -1,0 +1,81 @@
+name: Check word selection in fields on macOS and Windows
+on:
+  push:
+    branches: [check/field-word-boundaries]
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.repository == 'ghostoftheeleven/Loom'
+    runs-on: macos-26-intel
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Select the unmodified change and Xcode
+        run: |
+          git switch --detach HEAD^
+          git log -1 --oneline
+          if [[ -d /Applications/Xcode_26.2.app ]]; then sudo xcode-select --switch /Applications/Xcode_26.2.app; fi
+          xcodebuild -version
+          swift --version
+      - name: Run the native LoomUI tests
+        run: |
+          set -eo pipefail
+          printf '\npackage.targets.removeAll { $0.type == .test && !["LoomUITests", "LoomUIPortableTests"].contains($0.name) }\n' >>Package.swift
+          git diff --exit-code -- Sources Tests
+          swift test -Xswiftc -Xfrontend -Xswiftc -disable-round-trip-debug-types --filter 'TextEditorLayoutsTests|TextEditorTests|TextEditorTypesetterLayoutTests' 2>&1 | tee "$RUNNER_TEMP/page.log"
+          grep -q 'testBothLayoutsFindTheSameWordsInTextsWithoutSpaces.*passed' "$RUNNER_TEMP/page.log"
+          grep -q 'testMovementFollowsCharactersWordsAndParagraphs.*passed' "$RUNNER_TEMP/page.log"
+  windows:
+    if: github.repository == 'ghostoftheeleven/Loom'
+    runs-on: windows-latest
+    timeout-minutes: 110
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Run the Windows LoomUI tests
+        run: |
+          set -eo pipefail
+          git switch --detach HEAD^
+          git log -1 --oneline
+          swift --version
+          MSYS2_ARG_CONV_EXCL=/STACK: swift test -Xlinker /STACK:8388608 --filter 'TextEditor|WordsWithoutSpacesTests|LoomTextEditTests' 2>&1 | tee page.log
+          grep -q 'testKeysTakeOneWordOfATextWithoutSpaces.*passed' page.log
+          grep -q 'testEachWordIsAStepAndAClick.*passed' page.log
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: 8e40b4a98d62d26263cbffd99a8df82082d27b0e
+          persist-credentials: false
+          path: telegram
+          sparse-checkout: |
+            packages/PlatformServices
+            packages/PlatformIsolation
+            packages/BoundedInflate
+      - name: Build the pinned GPUI bridge
+        run: |
+          set -eo pipefail
+          cd Devkit/gpui
+          export CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
+          cargo rustc --locked --lib --crate-type cdylib --features capture -- -C "link-arg=-MANIFEST:EMBED,ID=2" -C "link-arg=-MANIFESTUAC:NO" -C "link-arg=-MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'"
+          cp target/debug/loom_gpui.dll.lib target/debug/loom_gpui.lib
+      - name: Run desktop field and input tests
+        run: |
+          set -eo pipefail
+          export LOOM_PLATFORM_SERVICES="$(cygpath -m "$PWD/telegram/packages/PlatformServices")"
+          export LOOM_HOST_LIBRARY="$(cygpath -m "$PWD/Devkit/gpui/target/debug")"
+          export PATH="$PWD/Devkit/gpui/target/debug:$PATH"
+          MSYS2_ARG_CONV_EXCL=/STACK: swift test --package-path Devkit/desktop -Xlinker /STACK:8388608 --filter 'FieldTests.testSearchSelectsAndDeletesTheLastWordWithoutSpaces|FieldTests.testWordsOfALanguageWithoutSpacesAreTakenOneByOne|FieldTests.testAPasswordDoesNotShowItsWords|TextInputTests' 2>&1 | tee desktop-page.log
+          grep -q 'testSearchSelectsAndDeletesTheLastWordWithoutSpaces.*passed' desktop-page.log
